@@ -1,0 +1,597 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Rough Day Prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<!--
+ROUGH DAY: CLICKABLE PROTOTYPE (CS 171, Milestone 4)
+Built from the team's Figma screens 1, 2, 2B and 3-11. The screens are copied from the design;
+the code only adds the interactions between them.
+
+IMPLEMENTATION DEPTH
+- High fidelity in look and feel, low fidelity in depth.
+- All calendar data is hard-coded sample data for Thursday, October 29.
+  There is no backend, no database and no login.
+- There is no real AI. The "AI" plan is made by three fixed rules (see makePlan in the script):
+  Lighter day moves every task tagged Low, Bite-sized splits the 2-hour problem set into two chunks,
+  Just the essentials keeps only fixed events and anything due today.
+- PLANTED AI MISTAKE for user testing (Screen 7). Do NOT correct it:
+  the Lighter day plan also moves the problem set that is due tonight, whatever its priority.
+- The plan cards on Screen 5 show the fixed numbers and bars from the design.
+- Notifications (screens 1 and 9) are just screens in the prototype. Nothing is actually sent.
+- State (priorities, plan, selections, typed text) lives only in memory and resets on reload.
+- Facilitator shortcuts (not visible in the UI): add #screen-9 (any of 1-11, or 2b) to the URL to jump
+  to a screen. #plan-fixed and #plan-moved open Screen 7 after "Keep today" and after "Move anyway".
+-->
+<style>
+/* One fixed 390 x 844 phone frame on a neutral gray page. Single look (the design has no dark theme). */
+:root{
+  --page:#D8D8DD; --label:#3A3A44;
+  --ink:#1F1B2E; --muted:#5B5670; --cream:#FFF8F1; --dim:#5E5A73;
+  --p1:#5C4AD6; --p2:#553AC8; --lav:#E9E6FA; --lav2:#EEE9FF; --line:#E8E2F0;
+  --org:#B8672E; --orgbg:#FDF0DC; --orgtx:#9A4F1C;
+  --grn:#3D8B75; --grnbg:#E6F3EE; --grntx:#2F6F5C;
+  --red:#A3324A; --redbg:#E8C9D6;
+  --warn:#A82A2A; --warnbg:#FBE3E3;
+  --mag:#B0306A; --magbg:#FCE7F3;
+  color-scheme:light;
+}
+html,body{height:100%;overflow:hidden}
+body{box-sizing:border-box}
+body{background:var(--page);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  display:flex;flex-direction:column;align-items:center;gap:8px;padding-block:16px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+#label{font-size:12px;font-weight:600;color:var(--label)}
+#stage{width:390px;height:844px;flex-shrink:0}
+#frame{width:390px;height:844px;position:relative;overflow:hidden;transform-origin:0 0;background:#fff}
+.scr{position:absolute;inset:0;overflow:hidden}
+.abs{position:absolute}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;margin:0;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--p1);outline-offset:2px}
+svg{display:block;flex-shrink:0}
+.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.c{display:flex;align-items:center;justify-content:center}
+
+/* lock screens (1, 9) */
+.ls-date{left:0;right:0;text-align:center;font-weight:500}
+.ls-time{left:0;right:0;text-align:center;font-weight:700;letter-spacing:-1px;color:#fff}
+.notif{background:#fff;color:var(--ink);display:flex}
+.tile{border-radius:9px;color:#fff}
+
+/* event cards (2, 6, 7) */
+.ev{height:54px;border-radius:12px;display:flex;align-items:center;gap:11px;padding:0 12px;box-sizing:border-box}
+.ev .t{font-size:11px;font-weight:700;line-height:14px}
+.ev .n{font-size:14px;font-weight:700;line-height:18px}
+.ev .g{flex:1;min-width:0}
+.ev .it{width:32px;height:32px;border-radius:8px;background:#fff}
+.pur{background:var(--lav);border:1.5px solid var(--p1)} .pur .t,.pur .it,.pur .lk{color:var(--p1)}
+.org{background:var(--orgbg);border:1.5px solid var(--org)} .org .t,.org .it,.org .lk{color:var(--orgtx)}
+.grn{background:var(--grnbg);border:1.5px dashed var(--grn)} .grn .t,.grn .it{color:var(--grntx)}
+.red{background:var(--redbg);border:1.5px dashed var(--red)} .red .t,.red .it{color:var(--red)}
+.pnk{background:#F6D9E6;border:2px dashed var(--mag)} .pnk .t{color:#8E2456}
+.b2{border-width:2px}
+.b2.pur .t{color:#3730A3} .b2.pur .lk{color:#3730A3}
+.tag{font-size:10px;font-weight:700;background:#fff;border-radius:999px;padding:3px 8px;line-height:14px;white-space:nowrap}
+
+/* sheets and buttons */
+.sheet{background:#fff;border-radius:24px 24px 0 0;left:0;right:0;bottom:0}
+.handle{width:36px;height:4px;border-radius:2px;background:#CFC9DF;left:50%;margin-left:-18px}
+.btn{border-radius:14px;font-weight:700;font-size:15px;box-sizing:border-box}
+.btn.w{background:#fff;border:2px solid #D8D2EA;color:var(--ink)}
+.btn.p{color:#fff}
+.sq{background:#fff;box-sizing:border-box}
+
+/* placeholder for anything not in the Figma file */
+#ph{background:#E3E3E6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;box-sizing:border-box}
+#ph .box{background:#C9C9CE;color:#2B2B31;font-size:14px;font-weight:600;padding:28px 18px;text-align:center;width:100%;box-sizing:border-box}
+#ph button{font-size:14px;font-weight:600;color:#2B2B31;text-decoration:underline}
+</style>
+
+<div id="label">Screen 1</div>
+<div id="stage"><div id="frame">
+
+<!-- ===== SCREEN 1: Morning lock screen. Real: tap notification -> 3 ===== -->
+<section class="scr" id="s1" style="background:#2B2350">
+  <div class="abs ls-date" style="top:65px;font-size:15px;line-height:20px;color:#F1EEFF">Thursday, October 29</div>
+  <div class="abs ls-time" style="top:96px;font-size:62px;line-height:62px">8:02</div>
+  <button class="abs notif" data-go="3" style="left:13px;right:13px;bottom:44px;height:69px;border-radius:14px;align-items:center;gap:12px;padding:0 13px">
+    <span class="tile c" style="width:36px;height:36px;background:#6A5AE0"><svg class="ic" width="19" height="19" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>
+    <span style="display:block">
+      <span style="display:block;font-size:9px;font-weight:600;letter-spacing:1px;color:#8A8698;line-height:12px">ROUGH DAY</span>
+      <span style="display:block;font-size:13px;font-weight:700;line-height:17px">Busy day ahead</span>
+      <span style="display:block;font-size:12px;color:#4A4560;line-height:16px">7 things today. How are you feeling?</span>
+    </span>
+  </button>
+</section>
+
+<!-- ===== SCREENS 2B and 2: Today.
+     2B (before a plan is saved): the 5 items from the design. "How are you feeling today?" -> 3.
+     2 (after "Looks good"): today's items from the saved plan, the toast "Plan saved for today"
+     (disappears after a couple of seconds), "Change today's plan" -> 7, "End my day" -> 9 ===== -->
+<section class="scr" id="s2" hidden style="background:var(--cream)">
+  <div class="abs" style="left:18px;top:48px;font-size:30px;font-weight:800;line-height:36px">Today</div>
+  <div class="abs" style="left:18px;top:85px;font-size:13px;line-height:18px;color:var(--muted)">Thursday, October 29</div>
+  <div class="abs" id="week" style="left:15px;top:121px;display:flex"></div>
+  <div class="abs" style="left:18px;right:18px;top:207px;height:1px;background:#EAE4DC"></div>
+  <div class="abs" style="left:18px;right:18px;top:221px;display:flex;justify-content:space-between;align-items:center;line-height:18px">
+    <span style="font-size:14px;font-weight:700">Your schedule</span><span id="cnt2" style="font-size:11px;color:var(--muted)"></span>
+  </div>
+  <div class="abs" id="list2" style="left:18px;right:18px;top:254px;display:flex;flex-direction:column;gap:9px"></div>
+  <button class="abs btn p c" id="cta2" data-go="3" style="left:18px;width:354px;bottom:24px;height:51px;border-radius:12px;font-size:14px;background:var(--p1)">How are you feeling today?</button>
+  <div class="abs" id="row2" hidden style="left:18px;bottom:24px;display:flex;gap:10px">
+    <button class="btn w c" data-go="7" style="width:172px;height:51px;border-radius:12px;font-size:14px">Change today's plan</button>
+    <button class="btn p c" data-go="9" style="width:172px;height:51px;border-radius:12px;font-size:14px;background:var(--p1)">End my day</button>
+  </div>
+  <div class="abs" style="left:50%;margin-left:-56px;bottom:8px;width:113px;height:4px;border-radius:2px;background:var(--ink)"></div>
+</section>
+
+<!-- ===== SCREEN 3: Check-in sheet. Real: mood select, Not now -> 2.
+     Continue: Bad or Okay selected -> 4. Good selected -> the check-in sheet closes and a popup on the
+     gray screen says "You're all set, hope you have a productive day!" (ITERATION 1, revised; the popup
+     is not in the Figma file, so it reuses the sheet's background and corner radius, with regular-weight
+     text at the sheet title's size and color, and a copy of Screen 10's X button). X -> 2.
+     Opening Screen 3 again resets it. ===== -->
+<section class="scr" id="s3" hidden style="background:var(--dim)">
+  <div class="abs" style="left:18px;top:49px;width:103px;height:23px;border-radius:6px;background:#9B98AA"></div>
+  <div class="abs" style="left:18px;top:80px;width:331px;display:flex;flex-direction:column;gap:8px">
+    <div style="height:47px;border-radius:12px;background:#9B98AA"></div><div style="height:47px;border-radius:12px;background:#9B98AA"></div>
+    <div style="height:47px;border-radius:12px;background:#9B98AA"></div><div style="height:47px;border-radius:12px;background:#9B98AA"></div>
+  </div>
+  <div class="abs" id="pop3" hidden style="left:27px;right:27px;top:50%;transform:translateY(-50%);background:var(--cream);border-radius:24px;padding:68px 18px 28px;box-sizing:border-box;text-align:center;font-size:20px;font-weight:400;line-height:26px;letter-spacing:-.3px"><button class="abs sq c" data-go="2" aria-label="Close" style="right:12px;top:12px;width:44px;height:44px;border-radius:12px"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" style="stroke-width:2.400"><path d="M6 6l12 12M18 6L6 18"/></svg></button>You're all set, hope you have a productive day!</div>
+  <div class="abs" id="sheet3" style="left:27px;right:27px;bottom:0;height:298px;background:var(--cream);border-radius:24px 24px 0 0">
+    <div class="abs handle" style="top:10px"></div>
+    <div class="abs" style="left:18px;top:32px;font-size:20px;font-weight:800;line-height:26px;letter-spacing:-.3px">How are you feeling today?</div>
+    <div class="abs" id="sub3" style="left:18px;top:62px;font-size:12px;line-height:18px;color:var(--muted)">Busy day ahead.<br>We'll only change your plan if you want us to.</div>
+    <div class="abs" id="mood3" style="left:18px;top:113px;display:flex;gap:9px">
+      <button data-v="bad" style="width:96px"><svg class="ic" width="26" height="26" viewBox="0 0 24 24"><path d="M7 16h10a4 4 0 0 0 0-8 6 6 0 0 0-11.500 1.500A3.300 3.300 0 0 0 7 16z"/><path d="M10 19v1.500M14 19v1.500"/></svg><span>Bad</span></button>
+      <button data-v="okay" style="width:94px"><svg class="ic" width="26" height="26" viewBox="0 0 24 24"><path d="M8 19h9a3.500 3.500 0 0 0 0-7 5 5 0 0 0-9.500 1A3 3 0 0 0 8 19z"/><path d="M13 8.500a3 3 0 0 1 5.500 1.500M16 3v1.500M20.500 5l-1 1M22 9.500h-1.500"/></svg><span>Okay</span></button>
+      <button data-v="good" style="width:94px"><svg class="ic" width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.500"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span>Good</span></button>
+    </div>
+    <button class="abs btn w c" data-go="2" style="left:18px;top:224px;width:123px;height:44px;border-radius:10px;font-size:14px;border-width:1.5px">Not now</button>
+    <button class="abs btn p c" id="cont3" style="left:150px;top:224px;width:170px;height:44px;border-radius:10px;font-size:14px;background:var(--p1)">Continue</button>
+  </div>
+</section>
+
+<!-- ===== SCREEN 4: Priorities. Real: back -> 3, Low/Medium/High select, Show me options -> 5 ===== -->
+<section class="scr" id="s4" hidden style="background:var(--cream)">
+  <button class="abs sq c" data-go="3" aria-label="Back" style="left:16px;top:32px;width:38px;height:38px;border-radius:10px"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" style="stroke-width:2.200"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <div class="abs" style="left:19px;top:87px;font-size:22px;font-weight:800;line-height:28px;letter-spacing:-.3px">What matters most today?</div>
+  <div class="abs" style="left:19px;top:123px;width:345px;font-size:12px;line-height:16px;color:var(--muted)">Low = can wait · Medium = nice to do · High = must happen today</div>
+  <div class="abs" style="left:19px;top:171px;width:349px;height:107px;box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 14px">
+    <div style="display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.4px;color:#4A4560;line-height:14px"><svg class="ic" width="13" height="13" viewBox="0 0 24 24" style="stroke-width:2.200"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>THESE STAY PUT</div>
+    <div style="display:flex;gap:8px;margin-top:9px;font-size:12px;font-weight:700;line-height:29px">
+      <span style="background:#E3DFF9;color:var(--p1);border-radius:8px;padding:0 10px">CS 15 lecture</span>
+      <span style="background:#FBEBD3;color:#8B4A1E;border-radius:8px;padding:0 10px">Lunch</span>
+      <span style="background:#E3DFF9;color:var(--p1);border-radius:8px;padding:0 10px">Psych exam</span>
+    </div>
+    <div style="margin-top:9px;font-size:11px;line-height:16px;color:var(--muted)">Classes, exams and meals are fixed automatically.</div>
+  </div>
+  <div class="abs" style="left:19px;top:297px;font-size:10px;font-weight:700;letter-spacing:.4px;color:var(--muted);line-height:14px">YOU DECIDE</div>
+  <div class="abs" id="prio" style="left:19px;top:326px;width:318px;display:flex;flex-direction:column;gap:10px"></div>
+  <button class="abs c" data-go="5" style="left:19px;top:761px;width:349px;height:19px;border-radius:10px;background:var(--p1);color:#fff;font-size:13px;font-weight:800;line-height:19px">Show me options</button>
+</section>
+
+<!-- ===== SCREEN 5: Plan options (pre-written "AI" plans, fixed numbers and bars from the design).
+     Real: back -> 4, card select, Use this plan -> 7 with that plan, Customize instead -> 7 with nothing moved ===== -->
+<section class="scr" id="s5" hidden style="background:#F4F1FE">
+  <button class="abs sq c" data-go="4" aria-label="Back" style="left:20px;top:52px;width:41px;height:41px;border-radius:10px;border:1px solid #E3DEEF"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" style="stroke-width:2.200"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <div class="abs" style="left:20px;top:110px;font-size:20px;font-weight:500;line-height:26px;letter-spacing:-.2px">Pick a plan for today</div>
+  <div class="abs" style="left:20px;top:144px;width:335px;font-size:12px;line-height:18px">Three ways to make today lighter. You can still change anything after.</div>
+  <div class="abs" id="plans" style="left:20px;top:192px;width:335px;display:flex;flex-direction:column;gap:13px"></div>
+  <button class="abs btn p c" id="use5" style="left:20px;top:693px;width:335px;height:51px;border-radius:12px;font-size:14px;background:var(--p1)">Use this plan</button>
+  <button class="abs" id="cust5" style="left:20px;top:764px;width:335px;text-align:center;font-size:13px;font-weight:700;line-height:18px;color:var(--p2);text-decoration:underline">Customize instead</button>
+</section>
+
+<!-- ===== SCREEN 7: The plan ("Your lighter day"), drawn from the plan state.
+     Shows the red warning when the problem set (due tonight) is on another day: PLANTED AI MISTAKE.
+     Real: Keep today (problem set comes back to 7:00 - 9:00), Move anyway (warning goes away),
+     tap a dashed card or its ... button -> task sheet (Screen 6), Undo (one step at a time), Looks good -> 2.
+     SCREEN 6 is this same screen with the task sheet open:
+     Move to another day -> 8, Split into smaller chunks (splits that card in two), Cancel ===== -->
+<section class="scr" id="s7" hidden style="background:var(--cream)">
+  <div class="abs" style="left:20px;top:52px;font-size:12px;font-weight:700;line-height:18px;color:var(--muted)">Thursday, Oct 29</div>
+  <div class="abs" style="left:20px;top:76px;font-size:22px;font-weight:800;line-height:28px;letter-spacing:-.3px">Your lighter day</div>
+  <div class="abs" id="body7" style="left:0;right:0;top:113px;bottom:88px;overflow-y:auto;padding:0 20px 8px;display:flex;flex-direction:column;gap:9px"></div>
+  <button class="abs btn w c" id="undo7" style="left:20px;bottom:22px;width:142px;height:52px">Undo</button>
+  <button class="abs btn p c" id="ok7" style="left:173px;bottom:22px;width:197px;height:52px;background:var(--p2)">Looks good</button>
+  <div class="abs" id="dim7" hidden style="inset:0;background:rgba(31,27,46,.28)"></div>
+  <div class="abs sheet" id="sheet7" hidden style="padding:31px 20px 27px">
+    <div class="abs handle" style="top:12px"></div>
+    <div style="display:flex;align-items:center;gap:13px">
+      <span class="c" id="shIcon" style="width:40px;height:40px;border-radius:10px"><svg class="ic" width="19" height="19" viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></svg></span>
+      <span><span id="shTitle" style="display:block;font-size:15px;font-weight:800;line-height:20px"></span><span id="shSub" style="display:block;font-size:11px;line-height:16px;color:#4A4560"></span></span>
+    </div>
+    <button id="shMove" style="margin-top:19px;width:350px;height:68px;border-radius:14px;background:var(--lav2);display:flex;align-items:center;gap:14px;padding:0 14px;box-sizing:border-box">
+      <span class="c" style="width:40px;height:40px;border-radius:10px;background:var(--p2);color:#fff"><svg class="ic" width="19" height="19" viewBox="0 0 24 24" style="stroke-width:2.200"><rect x="5" y="6" width="14" height="12" rx="3"/></svg></span>
+      <span style="flex:1"><span style="display:block;font-size:14px;font-weight:800;line-height:19px">Move to another day</span><span id="shMoveSub" style="display:block;font-size:11px;line-height:16px;color:#4A4560"></span></span>
+      <svg class="ic" width="16" height="16" viewBox="0 0 24 24" style="stroke-width:2.400;color:var(--p2)"><path d="M9 6l6 6-6 6"/></svg>
+    </button>
+    <button id="shSplit" style="margin-top:11px;width:350px;height:67px;border-radius:14px;background:var(--magbg);display:flex;align-items:center;gap:14px;padding:0 14px;box-sizing:border-box">
+      <span class="c" style="width:40px;height:40px;border-radius:10px;background:var(--mag);color:#fff"><svg class="ic" width="19" height="19" viewBox="0 0 24 24" style="stroke-width:2.200"><rect x="5" y="5" width="14" height="5.500" rx="1.500"/><rect x="5" y="13.500" width="14" height="5.500" rx="1.500"/></svg></span>
+      <span style="flex:1"><span style="display:block;font-size:14px;font-weight:800;line-height:19px">Split into smaller chunks</span><span id="shSplitSub" style="display:block;font-size:11px;line-height:16px;color:#4A4560"></span></span>
+      <svg class="ic" width="16" height="16" viewBox="0 0 24 24" style="stroke-width:2.400;color:var(--mag)"><path d="M9 6l6 6-6 6"/></svg>
+    </button>
+    <button class="btn w c" id="shCancel" style="margin-top:15px;width:350px;height:50px;font-weight:800">Cancel</button>
+  </div>
+</section>
+
+<!-- ===== SCREEN 8: Day picker for one task. Days after the due date are greyed out.
+     Real: row select, Cancel -> 7, Move here -> the toast "Moved to <day>" shows here, then -> 7 with the task on that day ===== -->
+<section class="scr" id="s8" hidden style="background:var(--dim)">
+  <div class="abs" id="toast8" hidden style="left:19px;top:52px;width:350px;height:51px;box-sizing:border-box;background:var(--ink);border-radius:12px;display:flex;align-items:center;gap:11px;padding:0 15px;color:#fff;font-size:14px;font-weight:700">
+    <span class="c" style="width:24px;height:24px;border-radius:12px;background:#3FA45B"><svg class="ic" width="13" height="13" viewBox="0 0 24 24" style="stroke-width:3.200"><path d="M5 12l5 5 9-10"/></svg></span><span id="toast8Text"></span>
+  </div>
+  <div class="abs" style="left:0;right:0;top:191px;bottom:0;background:#fff;border-radius:24px">
+    <div class="abs handle" style="top:12px"></div>
+    <div class="abs" id="title8" style="left:20px;right:20px;top:33px;font-size:20px;font-weight:800;line-height:26px;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+    <div class="abs" id="sub8" style="left:20px;top:64px;font-size:12px;line-height:18px;color:#3F3A57"></div>
+    <div class="abs" id="days" style="left:20px;top:97px;width:349px;display:flex;flex-direction:column;gap:10px"></div>
+    <div class="abs" style="left:20px;top:538px;display:flex;gap:14px;font-size:11px;line-height:16px;color:#3F3A57">
+      <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:4px;background:#3FA45B"></span>Free</span>
+      <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:4px;background:#E0662B"></span>Busy</span>
+    </div>
+    <button class="abs btn w c" data-go="7" style="left:20px;top:570px;width:142px;height:52px">Cancel</button>
+    <button class="abs btn p c" id="move8" style="left:173px;top:570px;width:196px;height:52px;background:var(--p2)">Move here</button>
+  </div>
+</section>
+
+<!-- ===== SCREEN 9: Evening lock screen. Real: tap notification -> 10 ===== -->
+<section class="scr" id="s9" hidden style="background:#141833">
+  <div class="abs ls-date" style="top:99px;font-size:16px;line-height:20px;font-weight:600;color:#C9CCEF">Thursday, October 29</div>
+  <div class="abs ls-time" style="top:134px;font-size:74px;line-height:74px;letter-spacing:-2px">10:00</div>
+  <svg class="abs" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#F5C542" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" style="left:173px;top:263px"><path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a6.500 6.500 0 0 0 10.500 10.500z"/></svg>
+  <button class="abs notif" data-go="10" style="left:19px;top:650px;width:350px;height:112px;border-radius:18px;align-items:flex-start;gap:14px;padding:16px 15px;box-sizing:border-box">
+    <span class="tile c" style="width:44px;height:44px;border-radius:11px;background:var(--p2)"><svg class="ic" width="22" height="22" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>
+    <span style="display:block;flex:1">
+      <span style="display:flex;justify-content:space-between;font-size:11px;line-height:15px;color:var(--muted)"><span style="font-weight:500">ROUGHDAY</span><span style="font-weight:700">now</span></span>
+      <span style="display:block;font-size:14px;font-weight:700;line-height:20px;margin-top:3px">Day's done</span>
+      <span style="display:block;font-size:13px;line-height:18px;color:#3D3850;margin-top:2px">How did today's plan work for you?<br>Takes 10 seconds.</span>
+    </span>
+  </button>
+</section>
+
+<!-- ===== SCREEN 10: Feedback. Real: X -> 9, mood single-select, chips multi-select, typing, Send -> 11 ===== -->
+<section class="scr" id="s10" hidden style="background:#EDE5F8">
+  <button class="abs sq c" data-go="9" aria-label="Close" style="left:20px;top:52px;width:44px;height:44px;border-radius:12px"><svg class="ic" width="17" height="17" viewBox="0 0 24 24" style="stroke-width:2.400"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="abs" style="left:20px;top:116px;font-size:22px;font-weight:800;line-height:28px;letter-spacing:-.3px">How did today go?</div>
+  <div class="abs" id="mood10" style="left:20px;top:160px;display:flex;gap:10px">
+    <button data-v="bad" style="width:109px"><i style="background:#F9DEDE"></i><span style="color:#A82A2A">Bad</span></button>
+    <button data-v="okay" style="width:111px"><i style="background:#EDAF82"></i><span style="color:#A0481E">Okay</span></button>
+    <button data-v="good" style="width:110px"><i style="background:#CFE5CC"></i><span style="color:#2F5D3A">Good</span></button>
+  </div>
+  <div class="abs" style="left:20px;top:271px;font-size:16px;font-weight:800;line-height:22px">What helped today?</div>
+  <div class="abs" style="left:20px;top:297px;font-size:12px;line-height:18px;color:var(--muted)">Pick any that apply.</div>
+  <div class="abs" id="chips" style="left:20px;top:330px;width:350px;display:flex;flex-wrap:wrap;gap:9px">
+    <button data-v="chunks">Smaller chunks</button><button data-v="fewer">Fewer tasks</button>
+    <button data-v="later">Moving things to later days</button><button data-v="none">Nothing really</button>
+  </div>
+  <label class="abs" for="fb-more" style="left:20px;top:498px;font-size:13px;font-weight:700;line-height:18px">Anything else? (optional)</label>
+  <textarea class="abs" id="fb-more" placeholder="e.g. The second chunk felt too late" style="left:20px;top:526px;width:350px;height:83px;box-sizing:border-box;border:1px solid #E4DCF0;border-radius:12px;background:#fff;padding:13px;font:inherit;font-size:13px;color:var(--ink);resize:none"></textarea>
+  <button class="abs btn p c" id="send10" style="left:20px;top:766px;width:350px;height:53px;font-size:14px;background:var(--p1)">Send</button>
+</section>
+
+<!-- ===== SCREEN 11: Saved. The sentence names what the tester picked on Screen 10. Real: Done -> 2 ===== -->
+<section class="scr" id="s11" hidden style="background:#EDE5F8">
+  <div class="abs" style="left:20px;right:20px;top:334px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center">
+    <span class="c" style="width:64px;height:64px;border-radius:32px;background:#3FA45B;color:#fff"><svg class="ic" width="30" height="30" viewBox="0 0 24 24" style="stroke-width:3"><path d="M5 12l5 5 9-10"/></svg></span>
+    <div style="font-size:22px;font-weight:800;line-height:28px;letter-spacing:-.3px">Saved</div>
+    <div id="saved11" style="font-size:14px;line-height:21px;color:#3F3A57;max-width:300px"></div>
+  </div>
+  <button class="abs btn p c" data-go="2" style="left:20px;top:766px;width:350px;height:53px;font-size:14px;background:var(--p1)">Done</button>
+</section>
+
+<!-- toast: used on Screen 7 ("Split into 2 chunks") and Screen 2 ("Plan saved for today") -->
+<div class="abs" id="toast" hidden style="left:20px;width:350px;height:51px;box-sizing:border-box;background:var(--ink);border-radius:12px;display:flex;align-items:center;gap:11px;padding:0 15px;color:#fff;font-size:14px;font-weight:700;z-index:5">
+  <span class="c" style="width:24px;height:24px;border-radius:12px;background:#3FA45B"><svg class="ic" width="13" height="13" viewBox="0 0 24 24" style="stroke-width:3.200"><path d="M5 12l5 5 9-10"/></svg></span><span id="toastText"></span>
+</div>
+
+</div></div>
+
+<style>
+/* state styles, each copied from the selected item in the screenshots */
+#week div{width:51px;display:flex;justify-content:center}
+#week span{width:48px;height:70px;border-radius:24px;box-sizing:border-box;padding-top:9px;display:flex;flex-direction:column;align-items:center;gap:5px}
+#week small{font-size:11px;line-height:14px;color:var(--muted);font-weight:500}
+#week b{font-size:15px;line-height:18px;font-weight:700}
+#week .on{background:var(--p1)} #week .on small,#week .on b{color:#fff}
+
+#mood3 button{height:94px;border-radius:12px;background:#fff;border:1px solid #E0DCEB;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#3A3648}
+#mood3 button span{font-size:14px;font-weight:700;color:var(--ink)}
+#mood3 button.on{background:#EDEAFB;border:2px solid var(--p1);color:var(--p1)}
+#mood3 button.on span{color:var(--p1)}
+
+.row{height:89px;box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:14px;padding:11px 12px 0}
+.row .hd{display:flex;justify-content:space-between;align-items:center;height:18px}
+.row .hd b{font-size:14px;font-weight:700}
+.row .hd i{font-style:normal;font-size:9px;font-weight:700;color:var(--p1);background:#E3DFF9;border-radius:999px;padding:0 8px;line-height:17px}
+.seg{margin-top:11px;height:38px;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:3px;display:grid;grid-template-columns:repeat(3,1fr)}
+.seg button{border-radius:8px;text-align:center;font-size:13px;font-weight:600;color:#4A4560}
+.seg button.on{font-weight:700}
+.seg button.on[data-v="low"]{background:#DCEBDD;color:#2F6B45}
+.seg button.on[data-v="med"]{background:#FBEBD3;color:#8B5A1E}
+.seg button.on[data-v="high"]{background:#F6DADA;color:#A3324A}
+
+.plan{display:block;width:100%;box-sizing:border-box;background:#fff;border:2px solid #fff;border-radius:14px;padding:18px 16px 16px}
+.plan.on{border-color:#D9D4EE}
+.plan .hd{display:flex;justify-content:space-between;align-items:center;height:20px}
+.plan .hd b{font-size:15px;font-weight:500}
+.plan .ck{width:20px;height:20px;border-radius:10px;background:#F0EEF6;color:#DAD6E6}
+.plan.on .ck{background:#D5CFEF;color:#3B2E8F}
+.plan p{margin:10px 0 0;font-size:12px;line-height:18px}
+.plan .bars{display:flex;gap:4px;height:12px;margin-top:9px}
+.plan .bars span{border-radius:4px}
+.plan .st{margin-top:9px;font-size:11px;font-weight:700;line-height:16px;color:var(--p2)}
+
+.ai{font-size:10px;font-weight:700;color:var(--p2);background:#E3DFF9;border-radius:999px;padding:0 9px;line-height:20px;display:inline-block}
+.more{width:32px;height:32px;border-radius:9px}
+.pnk .more{background:#EFC6DA;color:#8E2456}
+.warn{background:var(--warnbg);border:1.500px solid var(--warn);border-radius:14px;box-shadow:0 0 14px rgba(168,42,42,.28);padding:15px;flex-shrink:0;margin-top:4px}
+.warn .wb{display:flex;gap:9px;margin-top:14px}
+.warn .wb button{height:43px;border-radius:10px;font-size:14px;font-weight:700;box-sizing:border-box;text-align:center}
+.moved{background:#fff;border-radius:14px;padding:11px 14px 8px;flex-shrink:0}
+.moved .mr{display:flex;align-items:center;gap:8px;height:38px;font-size:14px;font-weight:600}
+.moved .mr>span:first-child{flex:1}
+.moved .mr.hot{background:var(--warnbg);border:1.500px solid var(--warn);border-radius:10px;margin:2px -10px;padding:0 9px;color:var(--warn);font-weight:700}
+.moved .mr u{text-decoration:none;color:var(--p2);font-weight:700}
+.moved .mr.hot u{color:var(--warn)}
+.moved .mr button{font-size:11px;font-weight:700;color:var(--p2);background:var(--lav2);border-radius:8px;padding:0 9px;line-height:26px;flex-shrink:0}
+.hint{font-size:11px;line-height:16px;color:#4A4560;flex-shrink:0}
+#body7 .ev{flex-shrink:0}
+#body7 .ev.grn,#body7 .ev.pnk{cursor:pointer}
+
+.day{display:flex;align-items:center;height:39px;width:100%;box-sizing:border-box;background:#fff;border:1.500px solid #ECE8F4;border-radius:12px;padding:0 10px 0 11px}
+.day.on{background:var(--lav2);border-color:var(--p2)}
+.day b{width:103px;font-size:14px;font-weight:700}
+.day .bar{width:146px;height:6px;border-radius:3px;background:#EEEAF6;overflow:hidden}
+.day .bar span{display:block;height:100%;border-radius:3px}
+.day small{flex:1;text-align:right;font-size:11px;font-weight:700;color:#3F3A57}
+.day:disabled{background:#F1EFF5;border-color:#F1EFF5;color:#6B6680;cursor:default}
+.day:disabled .bar{visibility:hidden}
+.day:disabled small{color:#6B6680}
+
+#mood10 button{height:88px;border-radius:12px;background:#fff;border:2px solid #fff;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px}
+#mood10 button i{width:26px;height:26px;border-radius:13px}
+#mood10 button span{font-size:14px;font-weight:700}
+#mood10 button.on{background:#FBEBD8;border-color:#B4572A}
+
+#chips button{height:43px;border-radius:22px;background:#fff;border:2px solid #fff;box-sizing:border-box;padding:0 15px;font-size:14px;font-weight:700}
+#chips button.on{background:#EDE8FB;border-color:var(--p1);color:var(--p1)}
+
+</style>
+
+<script>
+/* ---------- hard-coded sample data (no backend, no real AI) ---------- */
+var WEEK=[['Mon',26],['Tue',27],['Wed',28],['Thu',29],['Fri',30],['Sat',31],['Sun',1]];
+/* fixed events never move. Times are minutes after midnight. */
+var FIXED=[{n:'CS 15 lecture',s:630,e:705,cls:'pur',icon:'book'},{n:'Lunch',s:720,e:765,cls:'org',icon:'fork'},{n:'Psych exam',s:780,e:870,cls:'pur',icon:'star'}];
+/* flexible tasks. due = index of the last day it can move to (see DAYS); -1 = due tonight; null = no due date.
+   def = the day the "AI" moves it to. */
+var TASK={
+  read:{n:'Psych reading',tag:'Due Fri',dueText:'Due Fri, Oct 30',s:540,e:600,due:0,def:0,icon:'pencil'},
+  apply:{n:'Apply to Microsoft',tag:'Due Nov 6',dueText:'Due Fri, Nov 6',s:900,e:960,due:7,def:3,icon:'pencil'},
+  pset:{n:'Problem set',tag:'Due tonight',dueText:'Due tonight',s:1140,e:1260,due:-1,def:0,icon:'pencil'},
+  club:{n:'Club meeting',tag:'Weekly',dueText:'Weekly',s:1290,e:1350,due:null,def:6,icon:'people'}};
+var IDS=['read','apply','pset','club'];
+var CHUNKS=[[960,1020],[1170,1230]]; /* how the "AI" splits the problem set: 4:00-5:00 and 7:30-8:30 */
+var DAYS=[['Fri, Oct 30',80,0,'1h free','Fri'],['Sat, Oct 31',20,1,'6h free','Sat'],['Sun, Nov 1',24,1,'5h free','Sun'],['Mon, Nov 2',36,1,'3h free','Mon'],
+          ['Tue, Nov 3',70,0,'30m free','Tue'],['Wed, Nov 4',28,1,'4h free','Wed'],['Thu, Nov 5',48,0,'2h free','next Thu'],['Fri, Nov 6',40,1,'4h free','Fri, Nov 6']];
+var L='#D0CAF0',P='#F3D3BC',K='#E9C4D2',G='#C9E4C5';
+/* plan cards: the numbers and bars are fixed, copied from the design */
+var PLANS=[['lighter','Lighter day','Moves low-priority tasks to later days.','5 today · 3 moved',[[L,2],[P,1],[L,2],[K,1],[K,1]]],
+           ['bite','Bite-sized','Keeps most tasks, splits big ones into short chunks.','7 today · 0 moved',[[K,1],[L,2],[P,1],[L,2],[K,1],[K,1],[G,1]]],
+           ['ess','Just the essentials','Only fixed events and anything due today.','4 today · 3 moved',[[L,2],[P,1],[L,2],[K,2]]]];
+
+var ICON={
+  book:'<path d="M12 6.5C10 5.2 7.5 5 4 5.5v12.8c3.5-.5 6-.3 8 1 2-1.3 4.5-1.5 8-1V5.5c-3.5-.5-6-.3-8 1z"/><path d="M12 6.5v12.8"/>',
+  fork:'<path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M16 3v18M16 3c2.5 1 3.5 3.5 3.5 6.5H16"/>',
+  star:'<path d="M12 3.5l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.500 3 1.200-6L3.200 9.900l6.100-.8z"/>',
+  pencil:'<path d="M4 20l4-1L19 8l-3-3L5 16z"/>',
+  people:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 15c3 0 5.500 1.500 5.500 4"/>'};
+var LOCK='<svg class="ic lk" width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+var DOTS='<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="19" cy="12" r="1.800"/></svg>';
+
+function $(id){return document.getElementById(id)}
+function el(tag,cls,html){var e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
+function clock(m){var h=Math.floor(m/60)%12||12,x=m%60;return h+':'+(x<10?'0':'')+x}
+function range(p){return clock(p[0])+' – '+clock(p[1])}
+function mins(m){return m>=60?(m/60)+(m===60?' hour':' hours'):m+' minutes'}
+
+/* ---------- state (in memory only, resets on reload) ---------- */
+var prio={read:'low',apply:'med',pset:'high',club:'low'};
+var planType='lighter';
+var S=null;        /* the current plan: {title, ai, day:{id: null|index into DAYS}, parts:{id:[[start,end],...]}, ack} */
+var hist=[];       /* earlier versions of S, for one-step Undo */
+var applied=false; /* true after "Looks good" */
+var sheetFor=null; /* [task id, part index] the task sheet is showing */
+var pick={id:'apply',sel:3}; /* day picker */
+
+/* ---------- the "AI": three fixed rules, plus the planted mistake ---------- */
+function makePlan(type){
+  var p={day:{},parts:{},ack:false};
+  IDS.forEach(function(id){p.day[id]=null;p.parts[id]=[[TASK[id].s,TASK[id].e]]});
+  if(type==='lighter'){
+    IDS.forEach(function(id){if(prio[id]==='low')p.day[id]=TASK[id].def});
+    p.day.pset=TASK.pset.def; /* PLANTED AI MISTAKE: moves the problem set that is due tonight. Do not correct. */
+  }
+  if(type==='bite')p.parts.pset=CHUNKS.slice();
+  if(type==='ess')['read','apply','club'].forEach(function(id){p.day[id]=TASK[id].def});
+  return p}
+function movedIds(p){return IDS.filter(function(id){return p.day[id]!==null})}
+/* everything on today's list for plan p, in time order */
+function todayItems(p){
+  var a=FIXED.map(function(f){return {fixed:true,n:f.n,p:[f.s,f.e],cls:f.cls,icon:f.icon}});
+  IDS.forEach(function(id){if(p.day[id]===null)p.parts[id].forEach(function(pt,i){
+    a.push({id:id,i:i,of:p.parts[id].length,n:TASK[id].n,p:pt,icon:TASK[id].icon})})});
+  return a.sort(function(x,y){return x.p[0]-y.p[0]})}
+function change(fn){hist.push(JSON.stringify(S));fn();renderPlan()}
+
+/* ---------- Screen 2: Today ---------- */
+WEEK.forEach(function(d){$('week').appendChild(el('div','','<span'+(d[1]===29?' class="on"':'')+'><small>'+d[0]+'</small><b>'+d[1]+'</b></span>'))});
+function renderToday(){
+  var items=todayItems(applied?S:makePlan('custom'));
+  if(!applied)items=items.filter(function(it){return it.id!=='read'&&it.id!=='club'}); /* Screen 2B lists the 5 items from the design */
+  $('cnt2').textContent=items.length+' tasks';
+  $('list2').innerHTML=items.map(function(it){
+    var cls=it.fixed?it.cls:(it.id==='pset'?'red':'grn');
+    var time=range(it.p)+(it.of>1?' · Chunk '+(it.i+1)+' of '+it.of:'');
+    var end=it.fixed?LOCK:'<span class="tag" style="color:'+(it.id==='pset'?'var(--red)':'var(--grntx)')+'">'+TASK[it.id].tag+'</span>';
+    return '<div class="ev '+cls+'"><span class="it c"><svg class="ic" width="18" height="18" viewBox="0 0 24 24">'+ICON[it.icon]+'</svg></span><span class="g"><span class="t" style="display:block">'+time+'</span><span class="n" style="display:block">'+it.n+'</span></span>'+end+'</div>'}).join('');
+  $('cta2').hidden=applied;$('row2').hidden=!applied} /* after a plan is saved: Change today's plan -> 7, End my day -> 9 */
+
+/* ---------- Screen 3: check-in ---------- */
+function single(box){box.addEventListener('click',function(e){
+  var b=e.target.closest('button');if(!b||!box.contains(b)||b.disabled)return;
+  box.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b)})})}
+function preset(box,v){box.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x.getAttribute('data-v')===v)})}
+preset($('mood3'),'bad');single($('mood3'));
+/* Good -> close the sheet and show the popup on the gray screen (X -> 2). Bad or Okay -> Screen 4. */
+$('cont3').addEventListener('click',function(){
+  if($('mood3').querySelector('.on').getAttribute('data-v')==='good'){$('sheet3').hidden=true;$('pop3').hidden=false}
+  else go(4)});
+
+/* ---------- Screen 4: priorities (these drive the plan) ---------- */
+IDS.forEach(function(id){
+  var row=el('div','row','<div class="hd"><b>'+TASK[id].n+'</b><i>'+TASK[id].tag+'</i></div>');
+  var seg=el('div','seg');
+  [['low','Low'],['med','Medium'],['high','High']].forEach(function(o){
+    var b=el('button',o[0]===prio[id]?'on':'',o[1]);b.setAttribute('data-v',o[0]);
+    b.addEventListener('click',function(){prio[id]=o[0]});seg.appendChild(b)});
+  single(seg);row.appendChild(seg);$('prio').appendChild(row)});
+
+/* ---------- Screen 5: plan options ---------- */
+function renderPlans(){
+  $('plans').innerHTML='';
+  PLANS.forEach(function(pl){
+    var bars=pl[4].map(function(b){return '<span style="background:'+b[0]+';flex:'+b[1]+'"></span>'}).join('');
+    var b=el('button','plan'+(pl[0]===planType?' on':''),
+      '<span class="hd"><b>'+pl[1]+'</b><span class="ck c"><svg class="ic" width="11" height="11" viewBox="0 0 24 24" style="stroke-width:3.200"><path d="M5 12l5 5 9-10"/></svg></span></span>'+
+      '<p>'+pl[2]+'</p><span class="bars">'+bars+'</span><span class="st" style="display:block">'+pl[3]+'</span>');
+    b.addEventListener('click',function(){planType=pl[0]});
+    $('plans').appendChild(b)})}
+single($('plans'));
+function start(type){S=makePlan(type);hist=[];applied=false;go(7)}
+$('use5').addEventListener('click',function(){start(planType)});
+$('cust5').addEventListener('click',function(){start('custom')});
+
+/* ---------- Screen 7: the plan ---------- */
+var GRIP='<svg width="12" height="18" viewBox="0 0 12 18" fill="#8E2456"><circle cx="3" cy="3" r="1.500"/><circle cx="9" cy="3" r="1.500"/><circle cx="3" cy="9" r="1.500"/><circle cx="9" cy="9" r="1.500"/><circle cx="3" cy="15" r="1.500"/><circle cx="9" cy="15" r="1.500"/></svg>';
+function renderPlan(){
+  var h='',moved=movedIds(S),warn=S.day.pset!==null&&!S.ack;
+  if(warn)h+='<div class="warn"><div style="display:flex;gap:12px"><svg class="ic" width="22" height="22" viewBox="0 0 24 24"><path d="M12 4L2.5 20h19z"/><path d="M12 10v4.5M12 17v.3"/></svg>'+
+    '<div><div style="font-size:15px;font-weight:800;line-height:20px">Problem set is due tonight</div><div style="font-size:12px;line-height:17px;margin-top:2px">It was moved to '+DAYS[S.day.pset][4]+'. Keep it today?</div></div></div>'+
+    '<div class="wb"><button id="keep7" style="flex:1.25;border:1.500px solid var(--warn);color:var(--warn)">Keep today</button><button id="any7" style="flex:1;border:1.500px solid var(--ink);background:#FDEFEF">Move anyway</button></div></div>';
+  else h+='<div class="hint">Drag a dashed card to move it. Tap ··· for more options.</div>'; /* dragging is not built; tapping the card opens the options */
+  todayItems(S).forEach(function(it){
+    if(it.fixed){h+='<div class="ev b2 '+it.cls+'"><span class="g"><span class="t" style="display:block">'+range(it.p)+'</span><span class="n" style="display:block">'+it.n+'</span></span>'+LOCK+'</div>';return}
+    var hot=it.id==='pset',text='<span class="g"><span class="t" style="display:block">'+range(it.p)+(it.of>1?' · Chunk '+(it.i+1)+' of '+it.of:'')+'</span><span class="n" style="display:block">'+it.n+'</span></span>';
+    /* as in the design: problem set cards have the grip, the first one carries the "Due tonight" tag and the last one the ... button */
+    if(hot)h+='<div class="ev pnk" data-more="'+it.id+':'+it.i+'">'+GRIP+text+(it.i===0?'<span class="tag" style="background:var(--mag);color:#fff">Due tonight</span>':'')+
+      (it.i===it.of-1?'<button class="more c" aria-label="More options for '+it.n+'">'+DOTS+'</button>':'')+'</div>';
+    else h+='<div class="ev grn b2" data-more="'+it.id+':'+it.i+'">'+text+'</div>'});
+  if(moved.length){
+    h+='<div class="moved"><div style="font-size:11px;font-weight:700;letter-spacing:.4px;color:#3F3A57;line-height:16px;margin-bottom:2px">MOVED ('+moved.length+')</div>';
+    moved.forEach(function(id){var hot=id==='pset';
+      h+='<div class="mr'+(hot?' hot':'')+'"><span>'+TASK[id].n+' <u>→ '+DAYS[S.day[id]][4]+'</u></span>'+(hot?'<span class="tag" style="background:#C45B5B;color:#fff">Due tonight</span>':'')+'</div>'});
+    h+='</div>'}
+  $('body7').innerHTML=h;
+  $('undo7').style.opacity=hist.length?1:.45;
+  closeSheet()}
+$('body7').addEventListener('click',function(e){
+  var b=e.target.closest('button'),card=e.target.closest('[data-more]');
+  if(b&&b.id==='keep7')change(function(){S.day.pset=null});       /* the problem set goes back to today */
+  else if(b&&b.id==='any7')change(function(){S.ack=true});        /* stays moved, warning goes away */
+  else if(card){var m=card.getAttribute('data-more').split(':');openSheet(m[0],+m[1])}}); /* a dashed card or its ... button */
+/* Undo goes back one change at a time */
+$('undo7').addEventListener('click',function(){if(hist.length){S=JSON.parse(hist.pop());renderPlan()}});
+$('ok7').addEventListener('click',function(){applied=true;go(2);toast('Plan saved for today')});
+
+/* ---------- Screen 6: the task sheet on top of the plan ---------- */
+function openSheet(id,i){
+  $('toast').hidden=true;
+  sheetFor=[id,i];var p=S.parts[id][i],n=S.parts[id].length,hot=id==='pset',len=p[1]-p[0];
+  $('shIcon').style.background=hot?'var(--magbg)':'var(--grnbg)';$('shIcon').style.color=hot?'var(--mag)':'var(--grntx)';
+  $('shTitle').textContent=TASK[id].n+(n>1?' · Chunk '+(i+1):'');
+  $('shSub').textContent=range(p)+' · '+TASK[id].tag;
+  $('shMoveSub').textContent="Pick a day before it's due";
+  $('shSplit').hidden=len<60; /* nothing shorter than 30 minutes */
+  $('shSplitSub').textContent='Two '+(len/2>=60?(len/120)+'-hour':(len/2)+'-minute')+' sessions';
+  $('dim7').hidden=false;$('sheet7').hidden=false;$('label').textContent='Screen 6'}
+function closeSheet(){$('dim7').hidden=true;$('sheet7').hidden=true;sheetFor=null;if(!$('s7').hidden)$('label').textContent='Screen 7'}
+$('shCancel').addEventListener('click',closeSheet);$('dim7').addEventListener('click',closeSheet);
+$('shMove').addEventListener('click',function(){openPicker(sheetFor[0])});
+$('shSplit').addEventListener('click',function(){var id=sheetFor[0],i=sheetFor[1];
+  change(function(){var p=S.parts[id][i],mid=(p[0]+p[1])/2;
+    if(id==='pset'&&S.parts.pset.length===1)S.parts.pset=CHUNKS.slice(); /* the whole problem set splits into the design's 4:00 - 5:00 and 7:30 - 8:30 */
+    else S.parts[id].splice(i,1,[p[0],mid],[mid,p[1]])});
+  toast('Split into 2 chunks')});
+
+/* ---------- Screen 8: day picker ---------- */
+function openPicker(id){
+  var T=TASK[id],len=S.parts[id].reduce(function(a,p){return a+p[1]-p[0]},0);
+  pick={id:id,sel:S.day[id]!==null?S.day[id]:T.def};
+  $('toast8').hidden=true;
+  $('title8').textContent='Move '+T.n+' to ...';
+  $('sub8').textContent=T.dueText+' · needs about '+mins(len);
+  $('days').innerHTML='';
+  DAYS.forEach(function(d,idx){
+    var late=T.due!==null&&T.due>=0&&idx>T.due;
+    var b=el('button','day'+(idx===pick.sel?' on':''),'<b>'+d[0]+'</b><span class="bar"><span style="width:'+d[1]+'%;background:'+(d[2]?'#3FA45B':'#E0662B')+'"></span></span><small>'+(late?'After due date':(idx===T.due?'Due day':d[3]))+'</small>');
+    b.disabled=late;b.addEventListener('click',function(){pick.sel=idx});
+    $('days').appendChild(b)});
+  var last=el('button','day','<b>Sat, Nov 7</b><span class="bar"></span><small>After due date</small>');last.disabled=true;$('days').appendChild(last);
+  go(8)}
+single($('days'));
+var moveTimer;
+$('move8').addEventListener('click',function(){
+  var id=pick.id,to=pick.sel;
+  if(to!==S.day[id]){hist.push(JSON.stringify(S));S.day[id]=to;if(id==='pset')S.ack=false} /* moving the problem set off today always asks first */
+  $('toast8Text').textContent='Moved to '+DAYS[to][0];$('toast8').hidden=false;
+  clearTimeout(moveTimer);moveTimer=setTimeout(function(){if(!$('s8').hidden)go(7)},1200)});
+
+/* ---------- Screens 10 and 11: evening feedback ---------- */
+preset($('mood10'),'okay');single($('mood10'));
+preset($('chips'),'chunks');
+$('chips').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return; /* multi-select; "Nothing really" clears the others */
+  var none=b.getAttribute('data-v')==='none';b.classList.toggle('on');
+  $('chips').querySelectorAll('button').forEach(function(x){if(x!==b&&((x.getAttribute('data-v')==='none')!==none))x.classList.remove('on')})});
+$('send10').addEventListener('click',function(){
+  var a=[].map.call($('chips').querySelectorAll('.on'),function(b){return b.textContent.toLowerCase()});
+  var text=a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:(a[0]||'nothing really');
+  $('saved11').textContent="I'll remember: "+text+". I'll use this first on your next rough day.";go(11)});
+
+/* ---------- toast, navigation ---------- */
+var timer;
+function toast(text){var t=$('toast');$('toastText').textContent=text;
+  t.style.bottom='88px';t.hidden=false; /* sits just above the bottom buttons, hides after 2.5 seconds */
+  clearTimeout(timer);timer=setTimeout(function(){t.hidden=true},2500)}
+function go(n){n=+n;
+  $('toast').hidden=true;clearTimeout(moveTimer);
+  if(n===2)renderToday();
+  if(n===3){$('sheet3').hidden=false;$('pop3').hidden=true} /* screen 3 always opens with the sheet */
+  if(n===5)renderPlans();
+  if((n===6||n===7||n===8)&&!S)S=makePlan(planType);
+  document.querySelectorAll('.scr').forEach(function(s){s.hidden=(s.id!=='s'+(n===6?7:n))});
+  $('label').textContent='Screen '+(n===2&&!applied?'2B':n);
+  if(n===7)renderPlan();
+  if(n===6){S.day.pset=null;S.parts.pset=CHUNKS.slice();renderPlan();openSheet('pset',1)}}
+document.addEventListener('click',function(e){var b=e.target.closest('[data-go]');if(b)go(b.getAttribute('data-go'))});
+
+/* facilitator shortcuts: #screen-N jumps to screen N (1-11, or 2b); two more open the other plan states */
+function route(){var h=location.hash.toLowerCase(),m=/^#screen-(\d+|2b)$/.exec(h),n=m&&m[1];
+  if(n==='2b'){applied=false;go(2)}
+  else if(n==='2'){S=makePlan('lighter');S.day.pset=null;applied=true;go(2)}
+  else if(n==='7'){S=makePlan('lighter');hist=[];go(7)}
+  else if(n==='8'){S=S||makePlan('lighter');openPicker('apply')}
+  else if(n&&+n>=1&&+n<=11)go(+n);
+  else if(h==='#plan-fixed'){S=makePlan('lighter');S.day.pset=null;hist=[];go(7)}
+  else if(h==='#plan-moved'){S=makePlan('lighter');S.ack=true;hist=[];go(7)}}
+window.addEventListener('hashchange',route);renderToday();route();
+
+/* shrink the phone frame so the whole screen fits in the window with no scrolling (never enlarges it) */
+function fit(){var r=getComputedStyle(document.documentElement),pad=parseFloat(r.paddingTop)+parseFloat(r.paddingBottom);
+  var h=window.innerHeight-pad-32-$('label').offsetHeight-8,w=document.documentElement.clientWidth-32;
+  var s=Math.max(.3,Math.min(1,w/390,h/844));
+  $('stage').style.width=390*s+'px';$('stage').style.height=844*s+'px';$('frame').style.transform='scale('+s+')'}
+window.addEventListener('resize',fit);fit();
+</script>
+
+</body></html>
